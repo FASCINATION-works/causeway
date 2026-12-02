@@ -16,6 +16,10 @@ RSpec.describe Causeway::Configuration do
     expect(Causeway.configuration.mastodon_instance).to eq("https://mastodon.social")
   end
 
+  it "defaults the LinkedIn API version" do
+    expect(Causeway.configuration.linkedin_api_version).to eq("202608")
+  end
+
   it "resolves a callable when the secret is read, not when it is configured" do
     calls = 0
     Causeway.configure do |c|
