@@ -66,6 +66,18 @@ RSpec.describe Causeway::Publishers::LinkedIn do
 
       expect(stub).to have_been_requested
     end
+
+    it "posts as a person when a person ID is configured" do
+      Causeway.configure { |config| config.linkedin_person_id = "abc123" }
+
+      stub = stub_request(:post, "https://api.linkedin.com/rest/posts")
+             .with(body: hash_including(author: "urn:li:person:abc123"))
+             .to_return(status: 201, headers: { "x-restli-id" => "urn:li:share:1" })
+
+      publisher.post("Hello")
+
+      expect(stub).to have_been_requested
+    end
   end
 
   it "does not call the API without a token" do
@@ -74,9 +86,9 @@ RSpec.describe Causeway::Publishers::LinkedIn do
     expect(publisher.post("Hello")).to eq({ error: "LinkedIn token not configured." })
   end
 
-  it "does not call the API without an organization ID" do
+  it "does not call the API without a person or organization ID" do
     Causeway.configure { |config| config.linkedin_token = "fake-token" }
 
-    expect(publisher.post("Hello")).to eq({ error: "LinkedIn organization ID not configured." })
+    expect(publisher.post("Hello")).to eq({ error: "LinkedIn person or organization ID not configured." })
   end
 end

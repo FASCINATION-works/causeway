@@ -15,13 +15,13 @@ module Causeway
 
       def post(text)
         token = Causeway.configuration.linkedin_token
-        org_id = Causeway.configuration.linkedin_organization_id
+        author = author_urn
 
         return { error: "LinkedIn token not configured." } unless token && !token.empty?
-        return { error: "LinkedIn organization ID not configured." } unless org_id && !org_id.empty?
+        return { error: "LinkedIn person or organization ID not configured." } unless author
 
         body = {
-          "author" => "urn:li:organization:#{org_id}",
+          "author" => author,
           "commentary" => text,
           "visibility" => "PUBLIC",
           "distribution" => { "feedDistribution" => "MAIN_FEED" },
@@ -51,6 +51,16 @@ module Causeway
 
         post_id = response["x-restli-id"]
         { id: post_id, url: "https://www.linkedin.com/feed/update/#{post_id}" }
+      end
+
+      private
+
+      def author_urn
+        person_id = Causeway.configuration.linkedin_person_id
+        return "urn:li:person:#{person_id}" if person_id && !person_id.empty?
+
+        org_id = Causeway.configuration.linkedin_organization_id
+        "urn:li:organization:#{org_id}" if org_id && !org_id.empty?
       end
     end
   end
