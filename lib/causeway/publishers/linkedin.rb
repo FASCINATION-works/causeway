@@ -1,11 +1,8 @@
 # frozen_string_literal: true
 
-require "net/http"
-require "json"
-require "uri"
-
 module Causeway
   module Publishers
+    # Posts to a LinkedIn personal profile or organization feed.
     class LinkedIn < Base
       API = "https://api.linkedin.com/rest/posts"
 
@@ -14,12 +11,24 @@ module Causeway
       end
 
       def post(text)
-        token = Causeway.configuration.linkedin_token
+        token = config.linkedin_token
         author = author_urn
 
-        return { error: "LinkedIn token not configured." } unless token && !token.empty?
+        return { error: "LinkedIn token not configured." } unless present?(token)
         return { error: "LinkedIn person or organization ID not configured." } unless author
 
+        result(create_post(text, author, token))
+      end
+
+      private
+
+      def author_urn
+        return "urn:li:person:#{config.linkedin_person_id}" if present?(config.linkedin_person_id)
+
+        "urn:li:organization:#{config.linkedin_organization_id}" if present?(config.linkedin_organization_id)
+      end
+
+      def create_post(text, author, token)
         body = {
           "author" => author,
           "commentary" => text,
@@ -27,40 +36,20 @@ module Causeway
           "distribution" => { "feedDistribution" => "MAIN_FEED" },
           "lifecycleState" => "PUBLISHED"
         }
-
-        uri = URI(API)
-        http = Net::HTTP.new(uri.host, uri.port)
-        http.use_ssl = true
-
-        request = Net::HTTP::Post.new(uri)
-        request["Authorization"] = "Bearer #{token}"
-        request["Content-Type"] = "application/json"
-        request["LinkedIn-Version"] = Causeway.configuration.linkedin_api_version
-        request["X-Restli-Protocol-Version"] = "2.0.0"
-        request.body = JSON.generate(body)
-
-        response = http.request(request)
-
-        if %w[401 403].include?(response.code)
-          return { error: "LinkedIn token expired or invalid: #{response.code} #{response.body}" }
-        end
-
-        unless response.is_a?(Net::HTTPSuccess)
-          return { error: "LinkedIn API error: #{response.code} #{response.body}" }
-        end
-
-        post_id = response["x-restli-id"]
-        { id: post_id, url: "https://www.linkedin.com/feed/update/#{post_id}" }
+        post_json(URI(API), body, "Authorization" => "Bearer #{token}",
+                                  "LinkedIn-Version" => config.linkedin_api_version,
+                                  "X-Restli-Protocol-Version" => "2.0.0")
       end
 
-      private
-
-      def author_urn
-        person_id = Causeway.configuration.linkedin_person_id
-        return "urn:li:person:#{person_id}" if person_id && !person_id.empty?
-
-        org_id = Causeway.configuration.linkedin_organization_id
-        "urn:li:organization:#{org_id}" if org_id && !org_id.empty?
+      def result(response)
+        if %w[401 403].include?(response.code)
+          { error: "LinkedIn token expired or invalid: #{response.code} #{response.body}" }
+        elsif success?(response)
+          post_id = response["x-restli-id"]
+          { id: post_id, url: "https://www.linkedin.com/feed/update/#{post_id}" }
+        else
+          api_error(response)
+        end
       end
     end
   end

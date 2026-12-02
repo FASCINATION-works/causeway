@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
+# Cross-posts text to social networks.
 module Causeway
+  # Credentials and settings for each publisher. Values may be callables, resolved on read.
   class Configuration
     attr_writer :bluesky_handle, :bluesky_app_password, :mastodon_token, :mastodon_instance,
                 :linkedin_token, :linkedin_organization_id, :linkedin_person_id, :linkedin_api_version

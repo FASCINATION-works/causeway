@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 require "spec_helper"
 
 RSpec.describe Causeway::Publishers::Bluesky do
@@ -16,7 +18,7 @@ RSpec.describe Causeway::Publishers::Bluesky do
       stub_request(:post, "https://bsky.social/xrpc/com.atproto.server.createSession")
         .with(
           body: { identifier: "test.bsky.social", password: "fake-password" }.to_json,
-          headers: { 'Content-Type' => 'application/json' }
+          headers: { "Content-Type" => "application/json" }
         )
         .to_return(
           status: 200,
@@ -26,7 +28,7 @@ RSpec.describe Causeway::Publishers::Bluesky do
       # Mock createRecord
       stub_request(:post, "https://bsky.social/xrpc/com.atproto.repo.createRecord")
         .with(
-          headers: { 'Authorization' => 'Bearer fake-jwt', 'Content-Type' => 'application/json' }
+          headers: { "Authorization" => "Bearer fake-jwt", "Content-Type" => "application/json" }
         )
         .to_return(
           status: 200,
@@ -34,7 +36,8 @@ RSpec.describe Causeway::Publishers::Bluesky do
         )
 
       result = publisher.post("Hello Bluesky")
-      expect(result).to eq({ id: "at://did:plc:123/app.bsky.feed.post/456", url: "https://bsky.app/profile/test.bsky.social/post/456" })
+      expect(result).to eq({ id: "at://did:plc:123/app.bsky.feed.post/456",
+                             url: "https://bsky.app/profile/test.bsky.social/post/456" })
     end
   end
 

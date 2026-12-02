@@ -1,11 +1,8 @@
 # frozen_string_literal: true
 
-require "net/http"
-require "json"
-require "uri"
-
 module Causeway
   module Publishers
+    # Posts to Bluesky using an app password, adding link and hashtag facets.
     class Bluesky < Base
       API = "https://bsky.social"
 
@@ -14,96 +11,79 @@ module Causeway
       end
 
       def post(text)
-        handle = Causeway.configuration.bluesky_handle
-        app_password = Causeway.configuration.bluesky_app_password
+        handle = config.bluesky_handle
+        app_password = config.bluesky_app_password
 
-        return { error: "Bluesky handle not configured." } unless handle && !handle.empty?
-        return { error: "Bluesky app password not configured." } unless app_password && !app_password.empty?
+        return { error: "Bluesky handle not configured." } unless present?(handle)
+        return { error: "Bluesky app password not configured." } unless present?(app_password)
 
         session = create_session(handle, app_password)
         return session if session[:error]
 
-        facets = detect_facets(text)
-
-        record = {
-          "$type" => "app.bsky.feed.post",
-          "text" => text,
-          "createdAt" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%S.%3NZ")
-        }
-        record["facets"] = facets unless facets.empty?
-
-        body = {
-          "repo" => session[:did],
-          "collection" => "app.bsky.feed.post",
-          "record" => record
-        }
-
-        uri = URI("#{API}/xrpc/com.atproto.repo.createRecord")
-        response = https_post_json(uri, body, auth: session[:access_jwt])
-
-        unless response.is_a?(Net::HTTPSuccess)
-          return { error: "Bluesky API error: #{response.code} #{response.body}" }
-        end
-
-        data = JSON.parse(response.body)
-        rkey = data["uri"].split("/").last
-        { id: data["uri"], url: "https://bsky.app/profile/#{handle}/post/#{rkey}" }
+        create_post(text, handle, session)
       end
 
       private
 
       def create_session(handle, app_password)
         uri = URI("#{API}/xrpc/com.atproto.server.createSession")
-        body = { "identifier" => handle, "password" => app_password }
-        response = https_post_json(uri, body)
+        response = post_json(uri, { "identifier" => handle, "password" => app_password })
 
-        unless response.is_a?(Net::HTTPSuccess)
-          return { error: "Bluesky auth failed: #{response.code} #{response.body}" }
-        end
+        return { error: "Bluesky auth failed: #{response.code} #{response.body}" } unless success?(response)
 
         data = JSON.parse(response.body)
         { did: data["did"], access_jwt: data["accessJwt"] }
       end
 
-      def detect_facets(text)
-        facets = []
+      def create_post(text, handle, session)
+        uri = URI("#{API}/xrpc/com.atproto.repo.createRecord")
+        body = { "repo" => session[:did], "collection" => "app.bsky.feed.post", "record" => build_record(text) }
+        response = post_json(uri, body, "Authorization" => "Bearer #{session[:access_jwt]}")
 
-        # URLs
-        text.scan(/(https?:\/\/[^\s)]+)/) do
-          match = Regexp.last_match
-          byte_start = text[0...match.begin(0)].bytesize
-          byte_end = byte_start + match[0].bytesize
-          facets << {
-            "index" => { "byteStart" => byte_start, "byteEnd" => byte_end },
-            "features" => [{ "$type" => "app.bsky.richtext.facet#link", "uri" => match[0] }]
-          }
-        end
+        return api_error(response) unless success?(response)
 
-        # Hashtags
-        text.scan(/(?<=\s|^)#(\w+)/) do
-          match = Regexp.last_match
-          tag_with_hash = "##{match[1]}"
-          byte_start = text[0...match.begin(0)].bytesize
-          byte_end = byte_start + tag_with_hash.bytesize
-          facets << {
-            "index" => { "byteStart" => byte_start, "byteEnd" => byte_end },
-            "features" => [{ "$type" => "app.bsky.richtext.facet#tag", "tag" => match[1] }]
-          }
-        end
-
-        facets
+        data = JSON.parse(response.body)
+        rkey = data["uri"].split("/").last
+        { id: data["uri"], url: "https://bsky.app/profile/#{handle}/post/#{rkey}" }
       end
 
-      def https_post_json(uri, body, auth: nil)
-        http = Net::HTTP.new(uri.host, uri.port)
-        http.use_ssl = true
+      def build_record(text)
+        record = {
+          "$type" => "app.bsky.feed.post",
+          "text" => text,
+          "createdAt" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%S.%3NZ")
+        }
+        facets = detect_facets(text)
+        record["facets"] = facets unless facets.empty?
+        record
+      end
 
-        request = Net::HTTP::Post.new(uri)
-        request["Content-Type"] = "application/json"
-        request["Authorization"] = "Bearer #{auth}" if auth
-        request.body = JSON.generate(body)
+      def detect_facets(text)
+        link_facets(text) + tag_facets(text)
+      end
 
-        http.request(request)
+      def link_facets(text)
+        matches(text, %r{https?://[^\s)]+}).map do |match|
+          facet(text, match, { "$type" => "app.bsky.richtext.facet#link", "uri" => match[0] })
+        end
+      end
+
+      def tag_facets(text)
+        matches(text, /(?<=\s|^)#(\w+)/).map do |match|
+          facet(text, match, { "$type" => "app.bsky.richtext.facet#tag", "tag" => match[1] })
+        end
+      end
+
+      def matches(text, pattern)
+        text.to_enum(:scan, pattern).map { Regexp.last_match }
+      end
+
+      def facet(text, match, feature)
+        byte_start = text[0...match.begin(0)].bytesize
+        {
+          "index" => { "byteStart" => byte_start, "byteEnd" => byte_start + match[0].bytesize },
+          "features" => [feature]
+        }
       end
     end
   end

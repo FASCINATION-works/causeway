@@ -12,4 +12,4 @@ gem "rspec", "~> 3.0"
 
 gem "rubocop", "~> 1.21"
 
-gem "webmock", "~> 3.26", groups: [:development, :test]
+gem "webmock", "~> 3.26", groups: %i[development test]
