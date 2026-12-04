@@ -20,6 +20,15 @@ RSpec.describe Causeway::Configuration do
     expect(Causeway.configuration.linkedin_api_version).to eq("202608")
   end
 
+  it "leaves the Mastodon maximum length to the instance by default" do
+    expect(Causeway.configuration.mastodon_max_length).to be_nil
+  end
+
+  it "defaults the Threads status checks" do
+    expect(Causeway.configuration.threads_status_interval).to eq(5)
+    expect(Causeway.configuration.threads_status_attempts).to eq(6)
+  end
+
   it "resolves a callable when the secret is read, not when it is configured" do
     calls = 0
     Causeway.configure do |c|

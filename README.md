@@ -28,6 +28,9 @@ Causeway.configure do |config|
 
   config.linkedin_token = ENV["LINKEDIN_TOKEN"]
   config.linkedin_person_id = ENV["LINKEDIN_PERSON_ID"] # or linkedin_organization_id
+
+  config.threads_token = ENV["THREADS_TOKEN"]
+  config.threads_user_id = ENV["THREADS_USER_ID"]
 end
 ```
 
@@ -38,16 +41,81 @@ expiring tokens:
 config.linkedin_token = -> { MySecretStore.fetch("linkedin_token") }
 ```
 
-Then post:
+Choose which services `Causeway.post` uses, in order (the default is Mastodon and Bluesky):
 
 ```ruby
-result = Causeway::Publishers::Mastodon.new.post("Hello, world!")
-# => { id: "123", url: "https://mastodon.social/@you/123" }
-# or { error: "..." } on failure
+config.publishers = %i[mastodon bluesky linkedin threads]
 ```
 
-The publishers are `Causeway::Publishers::Bluesky`, `Causeway::Publishers::Mastodon`, and `Causeway::Publishers::LinkedIn`.
-They never raise on API errors; check the result for an `:error` key.
+### Posting
+
+```ruby
+results = Causeway.post("Hello, world!")
+# => { mastodon: { id: "123", url: "https://mastodon.social/@you/123" },
+#      bluesky: { error: "..." } }
+```
+
+`Causeway.post` posts to each configured publisher and returns each one's result by key: `{ id:, url: }` on
+success, or `{ error: }` on failure. Publishers never raise on API errors. Pass a block to handle each result as it
+arrives, and `skip:` to leave some publishers out:
+
+```ruby
+Causeway.post(text, skip: [:linkedin]) do |publisher, result|
+  puts "#{publisher.name}: #{result[:url] || result[:error]}"
+end
+```
+
+To post to one service, use its publisher directly: `Causeway::Publishers::Mastodon.new.post(text)`. The publishers
+are `Bluesky`, `LinkedIn`, `Mastodon`, and `Threads`, keyed `:bluesky`, `:linkedin`, `:mastodon`, and `:threads`.
+
+### Composing posts
+
+`Causeway.compose` builds post text from `config.template`, replacing `{description}`, `{url}`, and `{tags}`. Tags
+can be an array or a space-separated string, and become hashtags along with `config.extra_tags`:
+
+```ruby
+config.template = "{description}\n\n{url}\n\n{tags}" # the default
+config.extra_tags = ["blog"]
+
+Causeway.compose(description: "Understanding Rack", url: "https://example.com/rack", tags: "ruby rack")
+# => "Understanding Rack\n\nhttps://example.com/rack\n\n#ruby #rack #blog"
+
+Causeway.compose(url: "https://example.com/rack", template: "New post: {url}")
+# => "New post: https://example.com/rack"
+```
+
+### Replies
+
+Pass the `id` of an earlier post to reply to it, building a thread:
+
+```ruby
+first = Causeway.post("We're meeting on Thursday!")
+Causeway.post("Starting in an hour!", reply_to: first.transform_values { |result| result[:id] })
+```
+
+Mastodon, Bluesky, and Threads support replies. LinkedIn returns an error.
+
+### Post length
+
+Each publisher has a `max_length`, and `text_length(text)` measures text the way that service counts it:
+
+| Publisher | `max_length`                            | Counting                       |
+|-----------|-----------------------------------------|--------------------------------|
+| Bluesky   | 300                                     | graphemes                      |
+| Mastodon  | the instance's limit*                   | graphemes, links count 23*     |
+| LinkedIn  | 3000                                    | graphemes                      |
+| Threads   | 500                                     | graphemes                      |
+
+\* Causeway asks the Mastodon instance for its limits (`/api/v2/instance`) the first time it needs them. If the
+instance doesn't say, it uses Mastodon's defaults: 500 characters, with each link counting 23. Set
+`config.mastodon_max_length` to override the limit.
+
+`Causeway.post` shortens text to fit each publisher with `publisher.truncate(text)`. It keeps the footer (the
+trailing lines that are blank or contain links or hashtags) and cuts the text above it, ending it with `…`. If
+there's no footer, or the footer alone is too long, it cuts the whole text. Set `config.truncate = false` to turn
+this off.
+
+A publisher's own `post` never truncates: it returns an error, without calling the API, if the text is too long.
 
 ### Getting credentials
 
@@ -104,6 +172,37 @@ to generate a new one.
 
 `linkedin_api_version` sets the `LinkedIn-Version` header and defaults to `202608`. LinkedIn retires old versions
 periodically, so you may need to update it.
+
+#### Threads
+
+1. Create an app at <https://developers.facebook.com/apps> with the **Access the Threads API** use case, and add the
+   `threads_basic` and `threads_content_publish` permissions.
+2. Until Meta grants the app advanced access, only Threads testers can post. Add your Threads account as a tester in
+   the app's roles, then accept the invite in the Threads app.
+3. Generate a user access token for your account. It's short-lived (one hour), so exchange it for a long-lived (60
+   day) token:
+
+   ```bash
+   curl -s "https://graph.threads.com/access_token?grant_type=th_exchange_token&client_secret=$THREADS_APP_SECRET&access_token=$SHORT_LIVED_TOKEN" | jq -r .access_token
+   ```
+
+   Long-lived tokens can be refreshed once they're at least a day old, before they expire:
+
+   ```bash
+   curl -s "https://graph.threads.com/refresh_access_token?grant_type=th_refresh_token&access_token=$THREADS_TOKEN" | jq -r .access_token
+   ```
+
+4. Get your Threads user ID:
+
+   ```bash
+   curl -s "https://graph.threads.com/v1.0/me?fields=id,username&access_token=$THREADS_TOKEN" | jq
+   ```
+
+5. Set `threads_token` to the long-lived token and `threads_user_id` to the ID.
+
+Threads posts in two steps: it creates a container, then publishes it once Threads has processed it. Causeway checks
+the container's status every `threads_status_interval` seconds (default 5), up to `threads_status_attempts` times
+(default 6), before giving up.
 
 ## Development
 

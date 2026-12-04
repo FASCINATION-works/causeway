@@ -93,4 +93,12 @@ RSpec.describe Causeway::Publishers::LinkedIn do
 
     expect(publisher.post("Hello")).to eq({ error: "LinkedIn person or organization ID not configured." })
   end
+
+  it "rejects text over 3000 characters" do
+    expect(publisher.post("a" * 3001)[:error]).to eq("LinkedIn post is too long (3001/3000).")
+  end
+
+  it "does not support replies" do
+    expect(publisher.post("Hello", reply_to: "urn:li:share:1")).to eq({ error: "LinkedIn does not support replies." })
+  end
 end

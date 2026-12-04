@@ -10,7 +10,15 @@ module Causeway
         "LinkedIn"
       end
 
-      def post(text)
+      def max_length
+        3000
+      end
+
+      private
+
+      def publish(text, reply_to)
+        return { error: "LinkedIn does not support replies." } if reply_to
+
         token = config.linkedin_token
         author = author_urn
 
@@ -19,8 +27,6 @@ module Causeway
 
         result(create_post(text, author, token))
       end
-
-      private
 
       def author_urn
         return "urn:li:person:#{config.linkedin_person_id}" if present?(config.linkedin_person_id)
